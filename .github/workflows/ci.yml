@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [g++, clang++-18]
+        preset: [release, asan, tsan]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install clang runtime libraries
+        run: sudo apt-get update && sudo apt-get install -y libclang-rt-18-dev
+      - name: Let ThreadSanitizer run on the Ubuntu 24.04 kernel
+        if: matrix.preset == 'tsan'
+        run: sudo sysctl vm.mmap_rnd_bits=28
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }} -DCMAKE_CXX_COMPILER=${{ matrix.compiler }}
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }}
+      - name: Test
+        run: ctest --preset ${{ matrix.preset }}
+
+  install:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and install to a local prefix
+        run: |
+          cmake --preset release
+          cmake --build --preset release
+          cmake --install build/release --prefix "$PWD/stage"
+      - name: Use it from another project with find_package(taskpool)
+        run: |
+          cmake -S tests/consumer -B build/consumer -DCMAKE_PREFIX_PATH="$PWD/stage"
+          cmake --build build/consumer
+          ./build/consumer/consumer
